@@ -123,7 +123,7 @@ function paint(vis){const T=sim.T,st=sim.stats(),m=M[p.mat].slice(9)[0],bc=tgt.g
   bc.setXYZ(v,m[0]*(1-g),m[1]*(1-g),m[2]*(1-g))}
  bc.needsUpdate=gc.needsUpdate=true;tgt.visible=!th;glowMat.blending=th?THREE.NormalBlending:THREE.AdditiveBlending;glowMat.transparent=!th;
  const d=sliceTex.image.data,wt=sim.c.wt;let wm=0;if(vis.skin)for(const x of wt)wm=Math.max(wm,x);
- for(let j=0;j<NZ;j++)for(let u=0;u<NR*2;u++){const i=u<NR?NR-1-u:u-NR,k=j*NR+i,c=vis.skin?pal(Math.sqrt(wt[k]/wm)):pal((T[k]-st.lo)/rg),o=(j*NR*2+u)*4;d[o]=c[0]*255;d[o+1]=c[1]*255;d[o+2]=c[2]*255;d[o+3]=255}
+ for(let j=0;j<NZ;j++)for(let u=0;u<NR*2;u++){const i=u<NR?NR-1-u:u-NR,k=j*NR+i,c=vis.skin?pal(Math.sqrt(wt[k]/(wm||1))):pal((T[k]-st.lo)/rg),o=(j*NR*2+u)*4;d[o]=c[0]*255;d[o+1]=c[1]*255;d[o+2]=c[2]*255;d[o+3]=255}
  sliceTex.needsUpdate=true;const gmax=cl((st.hi-450)/900);hot.intensity=gmax*3;hot.position.set(0,p.off*.01,1.5);return st}
 // ---------- 카메라 ----------
 let th=.7,ph=1.25,rad=6,auto=false;const ptr=new Map();let pd=0;
@@ -153,24 +153,25 @@ const $=id=>document.getElementById(id);
 function syncUI(){SL.forEach(s=>{$('s_'+s[0]).value=p[s[0]];$('o_'+s[0]).textContent=' '+(+(+p[s[0]]).toFixed(1))+' '+s[5]});$('mat').value=p.mat;$('mode').value=p.mode;$('s_V').disabled=p.mode==='I';$('s_I').disabled=p.mode==='V'}
 const GEO=['N','Rc','gap','a','l'];
 SL.forEach(s=>$('s_'+s[0]).addEventListener('input',e=>{p[s[0]]=+e.target.value;if(p.a>p.Rc-4){p.a=p.Rc-4}
- if(GEO.includes(s[0])){sim.reset();build()}syncUI()}));
-$('mat').onchange=e=>{p.mat=e.target.value;sim.reset();hist.length=0;syncUI()};$('mode').onchange=e=>{p.mode=e.target.value;syncUI()};
+ if(GEO.includes(s[0])){sim.reset();build();resetHistory()}syncUI()}));
+$('mat').onchange=e=>{p.mat=e.target.value;sim.reset();resetHistory();syncUI()};$('mode').onchange=e=>{p.mode=e.target.value;syncUI()};
 const VB=[['field','3D 자기장 선'],['eddy','와전류'],['section','단면 관찰'],['thermal','열화상 모드'],['skin','표피 효과(단면=발열밀도)'],['trans','투명 관찰'],['auto','자동 회전']];
 VB.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.className=vis[k]?'on':'';b.onclick=()=>{vis[k]=!vis[k];b.className=vis[k]?'on':'';
  if(k==='section'){const c=vis.section?[clip]:[];coilMat.clippingPlanes=tgtMat.clippingPlanes=glowMat.clippingPlanes=c;[coilMat,tgtMat,glowMat].forEach(m=>m.needsUpdate=true)}};$('vb').appendChild(b)});
 const PRE=[['철봉 급속 가열',{mat:'철',V:400,f:50,a:10,l:60,cool:.1}],['구리 vs 알루미늄(고전도체)',{mat:'구리',V:600,f:100,a:10,l:60,cool:.1}],['퀴리점 통과(탄소강)',{mat:'탄소강',V:300,f:20,a:12,l:60,cool:.1}],['텅스텐 고온',{mat:'텅스텐',V:800,f:200,a:6,l:40,cool:0}]];
-PRE.forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{Object.assign(p,D,v);sim.reset();build();hist.length=0;syncUI()};$('pb').appendChild(b)});
+PRE.forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{Object.assign(p,D,v);sim.reset();build();resetHistory();syncUI()};$('pb').appendChild(b)});
 $('bm').onclick=e=>{const b=document.body.className==='beg';document.body.className=b?'exp':'beg';e.target.textContent=b?'전문가 모드':'초보자 모드'};
 $('bt').onclick=()=>{const h=document.documentElement;h.dataset.t=h.dataset.t==='d'?'l':'d';scene.background.set(h.dataset.t==='d'?0x0c0e10:0xcfd4d8)};
 $('sv').onclick=()=>{localStorage.setItem('induction-lab',JSON.stringify(p))};
-$('ld').onclick=()=>{try{Object.assign(p,JSON.parse(localStorage.getItem('induction-lab')));sim.reset();build();hist.length=0;syncUI()}catch(e){$('msg').textContent='저장된 조건이 없습니다.'}};
+$('ld').onclick=()=>{try{Object.assign(p,JSON.parse(localStorage.getItem('induction-lab')));sim.reset();build();resetHistory();syncUI()}catch(e){$('msg').textContent='저장된 조건이 없습니다.'}};
 $('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
 $('shot').onclick=()=>{R.render(scene,cam);R.domElement.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='induction-lab.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)})};
-const top=$('top'),mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;top.appendChild(b);return b};
+const topBar=$('top'),mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;topBar.appendChild(b);return b};
 const bP=mk('실험 시작',()=>{sim.power=!sim.power;bP.textContent=sim.power?'전원 차단':'실험 시작'}),bR=mk('일시정지',()=>{run=!run;bR.textContent=run?'일시정지':'재개'});
-mk('초기화',()=>{sim.reset();hist.length=0;bP.textContent='실험 시작'});
+mk('초기화',()=>{sim.reset();resetHistory();bP.textContent='실험 시작'});
 // ---------- 데이터 ----------
-let hist=[],nextS=0,dS=.25;const KEYS=['t','tmax','tmean','tmin','pin','pabs','ploss','ein','eff','b','rate'];
+let hist=[],nextS=0,dS=.25;
+function resetHistory(){hist.length=0;nextS=0;dS=.25;sim.ploss=0;bP.textContent=sim.power?'전원 차단':'실험 시작';}const KEYS=['t','tmax','tmean','tmin','pin','pabs','ploss','ein','eff','b','rate'];
 const GR=[['온도',[['최고','tmax','°C'],['평균','tmean','°C'],['최저','tmin','°C']]],['전력',[['입력','pin','W'],['흡수','pabs','W'],['냉각 손실','ploss','W']]],['에너지·효율',[['소비 에너지','ein','kJ'],['가열 효율','eff','%']]],['자기장·속도',[['자기장 세기','b','mT'],['승온 속도(평균)','rate','K/s']]]];let gsel=0;
 GR.forEach((g,i)=>{const b=document.createElement('button');b.textContent=g[0];b.onclick=()=>gsel=i;$('tabs').appendChild(b)});
 function sample(st){if(sim.t<nextS)return;const last=hist[hist.length-1];
@@ -190,11 +191,11 @@ $('cmp').onclick=()=>{const rows=[],names=Object.keys(M);let k=0;$('ct').textCon
  (function nx(){if(k>=names.length){$('ct').innerHTML='<table><tr><th>재질</th><th>최고°C</th><th>평균°C</th><th>평균 흡수 W</th></tr>'+rows.join('')+'</table>';return}
   const q=Object.assign({},p,{mat:names[k]}),s=new Sim(q);s.power=true;s.advance(30,4e6);const st=s.stats();rows.push(`<tr><td>${names[k]}</td><td>${st.hi.toFixed(0)}</td><td>${st.mean.toFixed(0)}</td><td>${(s.Eabs/Math.max(s.t,1e-9)).toFixed(0)}</td></tr>`);k++;$('ct').textContent=`계산 중… ${k}/${names.length}`;setTimeout(nx,10)})()};
 // ---------- 루프 ----------
-function resize(){const w=cvEl.clientWidth,h=cvEl.clientHeight;R.setPixelRatio(PR);R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+function resize(){const w=Math.max(1,cvEl.clientWidth),h=Math.max(1,cvEl.clientHeight);R.setPixelRatio(PR);R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);
 let last=performance.now(),fa=0,fc=0,lastChart=0,phase=0,effSpeed=0;
 function frame(now){requestAnimationFrame(frame);if(document.hidden){last=now;return}
- const dt=Math.min((now-last)/1000,.05);last=now;fa+=dt;fc++;
+ const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;fa+=dt;fc++;
  let st;const t0=performance.now();
  if(run){const want=dt*p.speed,got=sim.advance(want,2500);effSpeed=dt>0?got/dt:0}
  const cpu=performance.now()-t0;calc(sim);const c=sim.c;
@@ -203,7 +204,7 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden){last=now;re
  tgtG.position.y=p.off*1e-3*S;st=paint(vis);slice.visible=vis.section;
  const bmax=Math.max(c.B,0)/.05;fl.forEach(l=>{l.visible=vis.field&&c.B>0;l.material.opacity=cl(amp*(.2+bmax*3),0,.9)*(1-l.userData.f*.3)});
  let wm=0;for(const x of c.wt)wm=Math.max(wm,x);
- eddy.forEach(l=>{l.visible=vis.eddy&&c.P>0;l.material.opacity=cl(.15+c.wt[l.userData.j*NR+Math.max(0,l.userData.i)]/wm,0,1);l.material.dashOffset+=dir*-dt*.2*amp});
+ eddy.forEach(l=>{l.visible=vis.eddy&&c.P>0;l.material.opacity=cl(.15+c.wt[l.userData.j*NR+Math.max(0,l.userData.i)]/(wm||1),0,1);l.material.dashOffset+=dir*-dt*.2*amp});
  if(auto||vis.auto)th+=dt*.3;
  cam.position.set(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th));cam.lookAt(0,0,0);R.render(scene,cam);
  if(run)sample(st);
