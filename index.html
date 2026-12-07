@@ -1,0 +1,217 @@
+<!doctype html><html lang="ko" data-t="d"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INDUCTION LAB</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#101316;--pn:#171b1f;--ln:#2a3038;--tx:#d6dde3;--dim:#8793a0;--ac:#5cc8d9}
+[data-t=l]{--bg:#e6e8ea;--pn:#f3f4f5;--ln:#bcc2c8;--tx:#1b2026;--dim:#5b6672;--ac:#0a7d91}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:13px/1.45 'IBM Plex Sans KR',system-ui,sans-serif;display:grid;grid-template-columns:1fr 350px;grid-template-rows:auto 1fr 180px;height:100vh;height:100dvh;overflow:hidden}
+header{grid-column:1/3;display:flex;gap:14px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--ln);flex-wrap:wrap}
+h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.04em}
+#ro{display:flex;gap:16px;flex-wrap:wrap;font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px}#ro b{color:var(--tx);font-weight:600}
+#v{position:relative;min-height:0;touch-action:none}#v canvas{display:block;width:100%;height:100%}
+#msg{position:absolute;left:10px;top:8px;color:#ffb347;font-weight:600}
+#ch{border-top:1px solid var(--ln);display:flex;flex-direction:column;min-height:0}#ch nav{display:flex;gap:0}
+#ch canvas{flex:1;min-height:0;width:100%}
+aside{grid-row:2/4;grid-column:2;border-left:1px solid var(--ln);background:var(--pn);overflow:auto;padding:8px 12px}
+button,select{background:transparent;color:var(--tx);border:1px solid var(--ln);padding:5px 9px;font:inherit;cursor:pointer;border-radius:0}
+button:hover,button.on{border-color:var(--ac);color:var(--ac)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac)}
+.row{margin:7px 0}.row label{display:flex;justify-content:space-between}.row output{font-variant-numeric:tabular-nums;color:var(--ac)}
+.row input[type=range]{width:100%;accent-color:var(--ac)}.hint{color:var(--dim);font-size:11.5px}
+.bar{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}h2{font-size:13px;margin:14px 0 4px;border-bottom:1px solid var(--ln);padding-bottom:3px}
+.beg .x{display:none}.beg .hint{display:block}.exp .hint{display:none}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--ln);padding:2px 4px;text-align:right}th:first-child,td:first-child{text-align:left}
+@media(max-width:800px){body{display:block;overflow:auto;height:auto}#v{height:58vh}aside{border:0}#ch{height:200px}}
+</style></head><body class="beg">
+<header><h1>INDUCTION LAB</h1><div id="ro"></div><div style="margin-left:auto" class="bar" id="top"></div></header>
+<div id="v"><div id="msg"></div></div>
+<div id="ch"><nav id="tabs"></nav><canvas id="cc"></canvas></div>
+<aside id="side"></aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+const MU0=4e-7*Math.PI,SB=5.670374e-8,S=10; // 1 world unit = 0.1 m
+// [σ S/m, α 1/K, k W/mK, cp J/kgK, ρ kg/m3, μr, Tcurie °C, ε, 융점 °C, 색]
+const M={'철':[1e7,.005,80,450,7870,200,770,.7,1538,[.6,.62,.63]],'탄소강':[5e6,.004,50,490,7850,100,740,.7,1450,[.47,.48,.5]],
+'스테인리스강':[1.4e6,.001,16,500,8000,1,0,.5,1400,[.72,.74,.75]],'구리':[5.96e7,.0039,400,385,8960,1,0,.3,1085,[.78,.49,.32]],
+'알루미늄':[3.5e7,.0043,237,900,2700,1,0,.2,660,[.78,.8,.82]],'티타늄':[2.4e6,.0035,22,520,4500,1,0,.5,1668,[.55,.57,.6]],
+'텅스텐':[1.8e7,.0045,170,134,19250,1,0,.4,3422,[.43,.44,.47]],'흑연':[1e5,-.0005,100,710,2200,1,0,.85,3600,[.16,.16,.17]],
+'유리':[1e-10,0,1,840,2500,1,0,.9,1400,[.66,.83,.86]],'세라믹':[1e-10,0,20,880,3900,1,0,.85,2000,[.85,.82,.77]]};
+const D={mode:'V',V:300,I:300,f:50,N:8,Rc:30,gap:2,a:10,l:60,off:0,Ta:20,cool:.2,speed:5,mat:'철'};
+const p=Object.assign({},D);
+const NR=14,NZ=28,WIRE=4e-3;
+function calc(s){ // 전자기 근사 모델: 유한 솔레노이드 축방향 장 + 표피효과 전력 + 국소 발열 가중치
+ const p=s.p,m=M[p.mat],N=p.N,Rc=p.Rc*1e-3,pit=WIRE+p.gap*1e-3,Lc=N*pit,a=p.a*1e-3,l=p.l*1e-3,w=2*Math.PI*p.f*1e3;
+ const K=1/(1+.9*Rc/Lc),L=K*MU0*N*N*Math.PI*Rc*Rc/Lc,R=1.7e-8*2*Math.PI*Rc*N/(Math.PI*(WIRE/2)**2),Z=Math.hypot(R,w*L);
+ let I,V;if(p.mode==='V'){V=p.V;I=Math.min(V/Z,3000)}else{I=p.I;V=I*Z}
+ const n=N/Lc,Hz=z=>MU0*0+n*I/2*((z+Lc/2)/Math.hypot(z+Lc/2,Rc)-(z-Lc/2)/Math.hypot(z-Lc/2,Rc));
+ const dz=l/NZ,dr=a/NR,Hj=new Float64Array(NZ);let H2=0;
+ for(let j=0;j<NZ;j++){Hj[j]=Hz(p.off*1e-3-l/2+(j+.5)*dz);H2+=Hj[j]**2/NZ}
+ let Ts=0;for(let j=0;j<NZ;j++)Ts+=s.T[j*NR+NR-1]/NZ;
+ const sg=Math.max(m[0]/(1+m[1]*(Ts-20)),1e-12);let mu=1;
+ if(m[6]>0&&Ts<m[6])mu=1+(m[5]-1)*Math.sqrt(1-Math.max(Ts,0)/m[6]);
+ mu=Math.min(mu,1+1.8/(MU0*Math.sqrt(H2)+1e-9)); // 포화
+ const dl=Math.sqrt(2/(w*MU0*mu*sg)),Phf=.5/(sg*dl)*H2*2*Math.PI*a*l,Plf=Math.PI*sg*w*w*(MU0*mu)**2*H2*l*a**4/16;
+ let P=Phf*Plf/(Phf+Plf+1e-30);const wt=new Float64Array(NR*NZ);let sw=0;
+ for(let j=0;j<NZ;j++)for(let i=0;i<NR;i++){const r=(i+.5)*dr,x=Hj[j]**2*r*r*Math.exp(-2*(a-r)/dl)*(2*i+1);wt[j*NR+i]=x;sw+=x}
+ for(let k=0;k<wt.length;k++)wt[k]/=sw||1;
+ let Tx=-1e9;for(const t of s.T)Tx=Math.max(Tx,t);s.melt=Tx>m[8];
+ if(!s.power||s.melt)P=0;const Pc=s.power?.5*I*I*R:0;
+ let al=0;for(const t of s.T)al=Math.max(al,m[2]/(m[3]*m[4]));
+ s.dtS=.2*Math.min(dr,dz)**2/al;
+ Object.assign(s.c,{I,V,Z,P,Pc,Pin:P+Pc,dl,mu,sg,B:MU0*Math.sqrt(H2)*(s.power?1:0),Lc,Rc,wt,a,l,eff:P+Pc>0?P/(P+Pc):0});
+}
+class Sim{constructor(p){this.p=p;this.c={};this.reset()}
+ reset(){const p=this.p;this.T=new Float64Array(NR*NZ).fill(p.Ta);this.dH=new Float64Array(NR*NZ);this.t=0;this.Eabs=0;this.Ein=0;this.Eout=0;this.power=false;this.melt=false;this.H0=this.H();calc(this)}
+ H(){const m=M[this.p.mat],dr=this.p.a*1e-3/NR,dz=this.p.l*1e-3/NZ;let h=0;
+  for(let j=0;j<NZ;j++)for(let i=0;i<NR;i++){const T=this.T[j*NR+i]-20;h+=m[4]*Math.PI*dz*dr*dr*(2*i+1)*m[3]*(T+1.5e-4*T*T)}return h}
+ step(dt){const p=this.p,m=M[p.mat],a=p.a*1e-3,dr=a/NR,dz=p.l*1e-3/NZ,T=this.T,dH=this.dH,c=this.c,h=8+p.cool*192,Ta=p.Ta+273.15,Ta4=Ta**4;
+  dH.fill(0);const kk=t=>m[2]*Math.max(.4,1-2e-4*(t-20));let eo=0;
+  for(let j=0;j<NZ;j++)for(let i=0;i<NR;i++){const k=j*NR+i,t=T[k],V=Math.PI*dz*dr*dr*(2*i+1);
+   if(i<NR-1){const t2=T[k+1],q=2*kk(t)*kk(t2)/(kk(t)+kk(t2))*2*Math.PI*(i+1)*dr*dz/dr*(t-t2)*dt;dH[k]-=q;dH[k+1]+=q}
+   if(j<NZ-1){const t2=T[k+NR],q=2*kk(t)*kk(t2)/(kk(t)+kk(t2))*Math.PI*dr*dr*(2*i+1)/dz*(t-t2)*dt;dH[k]-=q;dH[k+NR]+=q}
+   let A=0;if(i===NR-1)A+=2*Math.PI*a*dz;if(j===0||j===NZ-1)A+=Math.PI*dr*dr*(2*i+1);
+   if(A){const q=A*(h*(t-p.Ta)+m[7]*SB*((t+273.15)**4-Ta4))*dt;dH[k]-=q;eo+=q}
+   dH[k]+=c.P*c.wt[k]*dt;T[k]=t}
+  for(let k=0;k<T.length;k++){const i=k%NR,V=Math.PI*dz*dr*dr*(2*i+1);T[k]+=dH[k]/(m[4]*m[3]*(1+3e-4*(T[k]-20))*V)}
+  this.t+=dt;this.Eabs+=c.P*dt;this.Ein+=c.Pin*dt;this.Eout+=eo;this.ploss=eo/dt}
+ advance(span,maxN){let done=0,n=0;while(done<span-1e-9&&n<maxN){calc(this);const dt=Math.min(this.dtS,span-done),steps=Math.max(1,Math.min(40,Math.floor((span-done)/dt),maxN-n));
+  for(let i=0;i<steps&&n<maxN;i++){this.step(dt);done+=dt;n++;if(this.melt)break}}return done}
+ stats(){let lo=1e9,hi=-1e9,s=0,v=0;const dr=this.p.a*1e-3/NR;for(let k=0;k<this.T.length;k++){const t=this.T[k],w=2*(k%NR)+1;lo=Math.min(lo,t);hi=Math.max(hi,t);s+=t*w;v+=w}return{lo,hi,mean:s/v}}}
+const sim=new Sim(p);let run=true;
+// ---------- 3D ----------
+const cvEl=document.getElementById('v'),R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.1;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.localClippingEnabled=true;
+cvEl.appendChild(R.domElement);let PR=Math.min(devicePixelRatio,2);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.05,100);
+scene.background=new THREE.Color(0x0c0e10);
+(function env(){const e=new THREE.Scene();e.add(new THREE.Mesh(new THREE.BoxGeometry(20,20,20),new THREE.MeshBasicMaterial({color:0x2a3038,side:THREE.BackSide})));
+ [[0,9.5,0,8,.2,8,6],[-9.5,2,0,.2,5,8,3],[0,3,9.5,10,4,.2,2.5]].forEach(q=>{const m=new THREE.Mesh(new THREE.BoxGeometry(q[3],q[4],q[5]),new THREE.MeshBasicMaterial({color:new THREE.Color(q[6],q[6],q[6])}));m.position.set(q[0],q[1],q[2]);e.add(m)});
+ const pm=new THREE.PMREMGenerator(R);scene.environment=pm.fromScene(e).texture;pm.dispose()})();
+scene.add(new THREE.HemisphereLight(0x8899aa,0x111111,.3));
+const sun=new THREE.DirectionalLight(0xffffff,1.1);sun.position.set(3,6,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4});scene.add(sun);
+const hot=new THREE.PointLight(0xff7a2a,0,6);scene.add(hot);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x2b3036,roughness:.7,metalness:.2}));floor.rotation.x=-Math.PI/2;floor.position.y=-2.2;floor.receiveShadow=true;scene.add(floor);
+const clip=new THREE.Plane(new THREE.Vector3(0,0,-1),0);
+const coilMat=new THREE.MeshStandardMaterial({color:0xb87333,metalness:1,roughness:.28,envMapIntensity:1.2});
+const tgtMat=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.9,roughness:.35});
+const glowMat=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
+const sliceTex=new THREE.DataTexture(new Uint8Array(NR*2*NZ*4),NR*2,NZ,THREE.RGBAFormat);sliceTex.minFilter=sliceTex.magFilter=THREE.LinearFilter;
+const sliceMat=new THREE.MeshBasicMaterial({map:sliceTex,side:THREE.DoubleSide});
+const grp=new THREE.Group();scene.add(grp);let coil,tgt,glow,slice,tgtG=new THREE.Group(),idx,fl=[],eddy=[];grp.add(tgtG);
+class Helix extends THREE.Curve{constructor(R,N,L){super();this.R=R;this.N=N;this.L=L}getPoint(t,o=new THREE.Vector3()){const q=2*Math.PI*this.N*t;return o.set(this.R*Math.cos(q),-this.L/2+this.L*t,this.R*Math.sin(q))}}
+function killGeo(o){if(o){o.geometry.dispose();o.parent&&o.parent.remove(o)}}
+function build(){const Rc=p.Rc*1e-3*S,pit=(WIRE+p.gap*1e-3)*S,Lc=p.N*pit,a=p.a*1e-3*S,l=p.l*1e-3*S;
+ killGeo(coil);coil=new THREE.Mesh(new THREE.TubeGeometry(new Helix(Rc,p.N,Lc-pit),p.N*64,WIRE*S/2,14),coilMat);coil.castShadow=true;grp.add(coil);
+ killGeo(tgt);killGeo(glow);killGeo(slice);fl.concat(eddy).forEach(killGeo);fl=[];eddy=[];
+ const g=new THREE.CylinderGeometry(a,a,l,48,NZ);const pos=g.attributes.position,n=pos.count;idx=new Int16Array(n);
+ for(let v=0;v<n;v++){const j=Math.min(NZ-1,Math.max(0,Math.floor((pos.getY(v)+l/2)/l*NZ))),i=Math.min(NR-1,Math.floor(Math.hypot(pos.getX(v),pos.getZ(v))/a*NR*.9999));idx[v]=j*NR+i}
+ g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3),3));tgt=new THREE.Mesh(g,tgtMat);tgt.castShadow=true;tgtG.add(tgt);
+ const g2=g.clone();glow=new THREE.Mesh(g2,glowMat);glow.scale.setScalar(1.004);tgtG.add(glow);
+ slice=new THREE.Mesh(new THREE.PlaneGeometry(2*a,l),sliceMat);slice.visible=false;tgtG.add(slice);
+ const lm=new THREE.LineBasicMaterial({color:0x5cc8d9,transparent:true});
+ for(const f of[.25,.6,.9])for(let az=0;az<6;az++){const pts=[];for(let k=0;k<=64;k++){const ph=k/64*2*Math.PI,s0=f*Rc*.9,Ro=Rc*(1.6+f),Ly=(Lc/2+Rc*.6);pts.push(new THREE.Vector3(s0+(Ro-s0)*(1-Math.cos(ph))/2,Ly*Math.sign(Math.sin(ph))*Math.abs(Math.sin(ph))**.45,0))}
+  const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),lm.clone());ln.rotation.y=az*Math.PI/3;ln.userData.f=f;grp.add(ln);fl.push(ln)}
+ for(const ri of[.9,.6,.3])for(const hj of[-.38,0,.38]){const pts=[];for(let k=0;k<=48;k++)pts.push(new THREE.Vector3(Math.cos(k/48*6.2832)*a*ri,hj*l,Math.sin(k/48*6.2832)*a*ri));
+  const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineDashedMaterial({color:0xffd166,dashSize:.06,gapSize:.06,transparent:true}));ln.computeLineDistances();
+  ln.userData={i:Math.floor(ri*NR)-1,j:Math.floor((hj+.5)*NZ)};tgtG.add(ln);eddy.push(ln)}
+ floor.position.y=-Math.max(l/2,Lc/2)-1.2;tgtMat.needsUpdate=true}
+const lerp=(a,b,t)=>a+(b-a)*t,cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const PAL=[[0,0,.15],[.3,0,.5],[.85,.15,.3],[1,.65,0],[1,1,.85]];
+function pal(u){u=cl(u)*4;const i=Math.min(3,Math.floor(u)),f=u-i;return PAL[i].map((x,k)=>lerp(x,PAL[i+1][k],f))}
+function paint(vis){const T=sim.T,st=sim.stats(),m=M[p.mat].slice(9)[0],bc=tgt.geometry.attributes.color,gc=glow.geometry.attributes.color,th=vis.thermal,rg=Math.max(st.hi-st.lo,50);
+ for(let v=0;v<idx.length;v++){const t=T[idx[v]],g=cl((t-450)/900);
+  if(th){const c=pal((t-st.lo)/rg);gc.setXYZ(v,c[0],c[1],c[2])}else{const e=1+2.5*g;gc.setXYZ(v,cl(g*3)*e,cl(g*3-1)**1.3*e,cl(g*3-2)*.8*e);}
+  bc.setXYZ(v,m[0]*(1-g),m[1]*(1-g),m[2]*(1-g))}
+ bc.needsUpdate=gc.needsUpdate=true;tgt.visible=!th;glowMat.blending=th?THREE.NormalBlending:THREE.AdditiveBlending;glowMat.transparent=!th;
+ const d=sliceTex.image.data,wt=sim.c.wt;let wm=0;if(vis.skin)for(const x of wt)wm=Math.max(wm,x);
+ for(let j=0;j<NZ;j++)for(let u=0;u<NR*2;u++){const i=u<NR?NR-1-u:u-NR,k=j*NR+i,c=vis.skin?pal(Math.sqrt(wt[k]/wm)):pal((T[k]-st.lo)/rg),o=(j*NR*2+u)*4;d[o]=c[0]*255;d[o+1]=c[1]*255;d[o+2]=c[2]*255;d[o+3]=255}
+ sliceTex.needsUpdate=true;const gmax=cl((st.hi-450)/900);hot.intensity=gmax*3;hot.position.set(0,p.off*.01,1.5);return st}
+// ---------- 카메라 ----------
+let th=.7,ph=1.25,rad=6,auto=false;const ptr=new Map();let pd=0;
+cvEl.addEventListener('pointerdown',e=>{cvEl.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);pd=0});
+cvEl.addEventListener('pointerup',e=>ptr.delete(e.pointerId));cvEl.addEventListener('pointercancel',e=>ptr.delete(e.pointerId));
+cvEl.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o)return;
+ if(ptr.size===1){th-=(e.clientX-o[0])*.007;ph=cl(ph-(e.clientY-o[1])*.007,.1,3.04)}
+ ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size===2){const [a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)rad=cl(rad*pd/d,1.5,25);pd=d}});
+cvEl.addEventListener('wheel',e=>{e.preventDefault();rad=cl(rad*Math.exp(e.deltaY*.001),1.5,25)},{passive:false});
+// ---------- UI ----------
+const vis={field:true,eddy:true,section:false,thermal:false,skin:false,trans:false,auto:false};
+const SL=[['V','입력 전압 (진폭)',10,1000,10,'V','코일에 거는 전압. 높을수록 전류와 자기장이 커집니다.',0],['I','코일 전류 (진폭)',10,2000,10,'A','전류 구동 모드에서 직접 설정. 전압 모드에서는 계산값이 표시됩니다.',1],
+['f','교류 주파수',.1,500,.1,'kHz','높을수록 열이 금속 표면에 몰립니다(표피 효과).',0],['N','코일 감은 횟수',2,30,1,'회','많을수록 자기장은 세지만 코일이 길어집니다.',1],
+['Rc','코일 반지름',15,60,1,'mm','코일과 금속 사이가 멀면 열이 덜 전달됩니다.',1],['gap','코일 간격',0,10,.5,'mm','도선 사이 틈. 넓을수록 코일이 길어지고 장이 약해집니다.',1],
+['a','대상 반지름',3,56,1,'mm','가열 대상(원기둥)의 반지름. 코일 안에 들어가야 합니다.',0],['l','대상 길이',20,120,1,'mm','가열 대상의 길이.',0],['off','대상 위치(축 방향)',-60,60,1,'mm','코일 중심에서 위아래로 옮깁니다.',0],
+['Ta','주변 온도',-20,50,1,'°C','공기 온도. 냉각 속도에 영향.',1],['cool','냉각 강도',0,1,.05,'','0은 자연 대류, 1은 강한 송풍.',0],['speed','시간 배속',.5,100,.5,'×','연산이 못 따라가면 실제 배속이 낮아집니다.',0]];
+const side=document.getElementById('side');
+side.innerHTML=`<div class="bar"><button id="bm">초보자 모드</button><button id="bt">라이트/다크</button></div>
+<div class="row"><label>가열 대상 재질</label><select id="mat">${Object.keys(M).map(k=>`<option>${k}</option>`).join('')}</select><span class="hint">전도율·열전도율·비열·퀴리점이 모두 재질마다 다릅니다.</span></div>
+<div class="row x"><label>구동 방식</label><select id="mode"><option value="V">전압 구동</option><option value="I">전류 구동</option></select></div>
+${SL.map(s=>`<div class="row ${s[7]?'x':''}"><label for="s_${s[0]}">${s[1]}<output id="o_${s[0]}"></output></label><input type="range" id="s_${s[0]}" min="${s[2]}" max="${s[3]}" step="${s[4]}"><span class="hint">${s[6]}</span></div>`).join('')}
+<h2>시각화</h2><div class="bar" id="vb"></div><h2>실험 프리셋</h2><div class="bar" id="pb"></div>
+<h2>조건 / 파일</h2><div class="bar"><button id="sv">조건 저장</button><button id="ld">불러오기</button><button id="shot">스크린샷</button><button id="csv">CSV</button><button id="fs">전체화면</button></div>
+<h2>재질별 비교 (현재 조건, 30초)</h2><div class="bar"><button id="cmp">비교 실행</button></div><div id="ct"></div>
+<details><summary>모델 한계</summary><p class="hint" style="display:block!important">전자기: 유한 솔레노이드의 축 방향 자기장(해석식)을 대상 위에 적용하고, 표피 깊이 기반 전력식(저주파/고주파 극한을 조합)으로 흡수 전력을 계산합니다. 유도 전류가 만드는 반작용 자기장, 코일 근접효과, 단부 와전류 경로는 무시합니다. 열: 원통좌표(r,z) 유한체적 열전도(양해법)에 대류+복사 경계. 대류계수는 단순 모델(8~200 W/m²K)입니다. 융점 도달 시 가열을 차단하며 상변화는 계산하지 않습니다. 자기장선·와전류 화살표는 모델과 방향이 일치하도록 그린 개념 시각화이며 FEM 결과가 아닙니다. 유리·세라믹은 전기전도율이 매우 낮아 거의 가열되지 않습니다.</p></details>`;
+const $=id=>document.getElementById(id);
+function syncUI(){SL.forEach(s=>{$('s_'+s[0]).value=p[s[0]];$('o_'+s[0]).textContent=' '+(+(+p[s[0]]).toFixed(1))+' '+s[5]});$('mat').value=p.mat;$('mode').value=p.mode;$('s_V').disabled=p.mode==='I';$('s_I').disabled=p.mode==='V'}
+const GEO=['N','Rc','gap','a','l'];
+SL.forEach(s=>$('s_'+s[0]).addEventListener('input',e=>{p[s[0]]=+e.target.value;if(p.a>p.Rc-4){p.a=p.Rc-4}
+ if(GEO.includes(s[0])){sim.reset();build()}syncUI()}));
+$('mat').onchange=e=>{p.mat=e.target.value;sim.reset();hist.length=0;syncUI()};$('mode').onchange=e=>{p.mode=e.target.value;syncUI()};
+const VB=[['field','3D 자기장 선'],['eddy','와전류'],['section','단면 관찰'],['thermal','열화상 모드'],['skin','표피 효과(단면=발열밀도)'],['trans','투명 관찰'],['auto','자동 회전']];
+VB.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.className=vis[k]?'on':'';b.onclick=()=>{vis[k]=!vis[k];b.className=vis[k]?'on':'';
+ if(k==='section'){const c=vis.section?[clip]:[];coilMat.clippingPlanes=tgtMat.clippingPlanes=glowMat.clippingPlanes=c;[coilMat,tgtMat,glowMat].forEach(m=>m.needsUpdate=true)}};$('vb').appendChild(b)});
+const PRE=[['철봉 급속 가열',{mat:'철',V:400,f:50,a:10,l:60,cool:.1}],['구리 vs 알루미늄(고전도체)',{mat:'구리',V:600,f:100,a:10,l:60,cool:.1}],['퀴리점 통과(탄소강)',{mat:'탄소강',V:300,f:20,a:12,l:60,cool:.1}],['텅스텐 고온',{mat:'텅스텐',V:800,f:200,a:6,l:40,cool:0}]];
+PRE.forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{Object.assign(p,D,v);sim.reset();build();hist.length=0;syncUI()};$('pb').appendChild(b)});
+$('bm').onclick=e=>{const b=document.body.className==='beg';document.body.className=b?'exp':'beg';e.target.textContent=b?'전문가 모드':'초보자 모드'};
+$('bt').onclick=()=>{const h=document.documentElement;h.dataset.t=h.dataset.t==='d'?'l':'d';scene.background.set(h.dataset.t==='d'?0x0c0e10:0xcfd4d8)};
+$('sv').onclick=()=>{localStorage.setItem('induction-lab',JSON.stringify(p))};
+$('ld').onclick=()=>{try{Object.assign(p,JSON.parse(localStorage.getItem('induction-lab')));sim.reset();build();hist.length=0;syncUI()}catch(e){$('msg').textContent='저장된 조건이 없습니다.'}};
+$('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+$('shot').onclick=()=>{R.render(scene,cam);R.domElement.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='induction-lab.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)})};
+const top=$('top'),mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;top.appendChild(b);return b};
+const bP=mk('실험 시작',()=>{sim.power=!sim.power;bP.textContent=sim.power?'전원 차단':'실험 시작'}),bR=mk('일시정지',()=>{run=!run;bR.textContent=run?'일시정지':'재개'});
+mk('초기화',()=>{sim.reset();hist.length=0;bP.textContent='실험 시작'});
+// ---------- 데이터 ----------
+let hist=[],nextS=0,dS=.25;const KEYS=['t','tmax','tmean','tmin','pin','pabs','ploss','ein','eff','b','rate'];
+const GR=[['온도',[['최고','tmax','°C'],['평균','tmean','°C'],['최저','tmin','°C']]],['전력',[['입력','pin','W'],['흡수','pabs','W'],['냉각 손실','ploss','W']]],['에너지·효율',[['소비 에너지','ein','kJ'],['가열 효율','eff','%']]],['자기장·속도',[['자기장 세기','b','mT'],['승온 속도(평균)','rate','K/s']]]];let gsel=0;
+GR.forEach((g,i)=>{const b=document.createElement('button');b.textContent=g[0];b.onclick=()=>gsel=i;$('tabs').appendChild(b)});
+function sample(st){if(sim.t<nextS)return;const last=hist[hist.length-1];
+ hist.push({t:sim.t,tmax:st.hi,tmean:st.mean,tmin:st.lo,pin:sim.c.Pin,pabs:sim.c.P,ploss:sim.ploss||0,ein:sim.Ein/1e3,eff:sim.c.eff*100,b:sim.c.B*1e3,rate:last?(st.mean-last.tmean)/Math.max(sim.t-last.t,1e-9):0});
+ nextS=sim.t+dS;if(hist.length>3000){hist=hist.filter((_,i)=>i%2==0);dS*=2}}
+const cc=$('cc'),cx=cc.getContext('2d'),COL=['#ff6b4a','#ffd166','#5cc8d9'];
+function drawChart(){const w=cc.width=cc.clientWidth*devicePixelRatio,h=cc.height=cc.clientHeight*devicePixelRatio,d=devicePixelRatio,cs=getComputedStyle(document.body);
+ cx.clearRect(0,0,w,h);cx.font=`${11*d}px sans-serif`;cx.strokeStyle=cs.getPropertyValue('--ln');cx.strokeRect(40*d,6*d,w-50*d,h-26*d);
+ if(hist.length<2)return;const t1=hist[hist.length-1].t,ser=GR[gsel][1];
+ ser.forEach((s,si)=>{let mn=1e99,mx=-1e99;hist.forEach(r=>{mn=Math.min(mn,r[s[1]]);mx=Math.max(mx,r[s[1]])});if(mx-mn<1e-9)mx=mn+1;
+  cx.strokeStyle=COL[si];cx.beginPath();hist.forEach((r,k)=>{const x=40*d+(w-50*d)*r.t/t1,y=h-20*d-(h-26*d)*(r[s[1]]-mn)/(mx-mn);k?cx.lineTo(x,y):cx.moveTo(x,y)});cx.stroke();
+  cx.fillStyle=COL[si];cx.fillText(`${s[0]} ${hist[hist.length-1][s[1]].toFixed(1)} ${s[2]} (범위 ${mn.toFixed(0)}~${mx.toFixed(0)})`,48*d,(18+si*13)*d)});
+ cx.fillStyle=cs.getPropertyValue('--dim');cx.fillText(`시간 0 ~ ${t1.toFixed(1)} s`,w-130*d,h-6*d)}
+$('csv').onclick=()=>{const u=['s','C','C','C','W','W','W','kJ','%','mT','K/s'];const t=KEYS.map((k,i)=>k+'('+u[i]+')').join(',')+'\n'+hist.map(r=>KEYS.map(k=>r[k].toFixed(4)).join(',')).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='induction-lab.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)};
+$('cmp').onclick=()=>{const rows=[],names=Object.keys(M);let k=0;$('ct').textContent='계산 중…';
+ (function nx(){if(k>=names.length){$('ct').innerHTML='<table><tr><th>재질</th><th>최고°C</th><th>평균°C</th><th>평균 흡수 W</th></tr>'+rows.join('')+'</table>';return}
+  const q=Object.assign({},p,{mat:names[k]}),s=new Sim(q);s.power=true;s.advance(30,4e6);const st=s.stats();rows.push(`<tr><td>${names[k]}</td><td>${st.hi.toFixed(0)}</td><td>${st.mean.toFixed(0)}</td><td>${(s.Eabs/Math.max(s.t,1e-9)).toFixed(0)}</td></tr>`);k++;$('ct').textContent=`계산 중… ${k}/${names.length}`;setTimeout(nx,10)})()};
+// ---------- 루프 ----------
+function resize(){const w=cvEl.clientWidth,h=cvEl.clientHeight;R.setPixelRatio(PR);R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);
+let last=performance.now(),fa=0,fc=0,lastChart=0,phase=0,effSpeed=0;
+function frame(now){requestAnimationFrame(frame);if(document.hidden){last=now;return}
+ const dt=Math.min((now-last)/1000,.05);last=now;fa+=dt;fc++;
+ let st;const t0=performance.now();
+ if(run){const want=dt*p.speed,got=sim.advance(want,2500);effSpeed=dt>0?got/dt:0}
+ const cpu=performance.now()-t0;calc(sim);const c=sim.c;
+ phase+=dt*Math.PI;const dir=Math.sign(Math.cos(phase))||1,amp=Math.abs(Math.cos(phase));
+ coilMat.transparent=tgtMat.transparent=vis.trans;coilMat.opacity=vis.trans?.25:1;tgtMat.opacity=vis.trans?.55:1;
+ tgtG.position.y=p.off*1e-3*S;st=paint(vis);slice.visible=vis.section;
+ const bmax=Math.max(c.B,0)/.05;fl.forEach(l=>{l.visible=vis.field&&c.B>0;l.material.opacity=cl(amp*(.2+bmax*3),0,.9)*(1-l.userData.f*.3)});
+ let wm=0;for(const x of c.wt)wm=Math.max(wm,x);
+ eddy.forEach(l=>{l.visible=vis.eddy&&c.P>0;l.material.opacity=cl(.15+c.wt[l.userData.j*NR+Math.max(0,l.userData.i)]/wm,0,1);l.material.dashOffset+=dir*-dt*.2*amp});
+ if(auto||vis.auto)th+=dt*.3;
+ cam.position.set(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th));cam.lookAt(0,0,0);R.render(scene,cam);
+ if(run)sample(st);
+ const bal=sim.Eabs-sim.Eout-(sim.H()-sim.H0);
+ if(p.mode==='V')$('s_I').value=c.I,$('o_I').textContent=' '+c.I.toFixed(0)+' A';else $('s_V').value=Math.min(c.V,1000),$('o_V').textContent=' '+c.V.toFixed(0)+' V';
+ if(fa>.5){const ms=(fa/fc*1000);$('ro').innerHTML=`<span>최고 <b>${st.hi.toFixed(0)} °C</b></span><span>평균 <b>${st.mean.toFixed(0)} °C</b></span><span>입력 <b>${c.Pin.toFixed(0)} W</b></span><span>흡수 <b>${c.P.toFixed(0)} W</b></span><span>효율 <b>${(c.eff*100).toFixed(0)} %</b></span><span>표피깊이 <b>${(c.dl*1e3).toFixed(2)} mm</b></span><span>μr <b>${c.mu.toFixed(1)}</b></span><span>시간 <b>${sim.t.toFixed(1)} s</b></span><span>배속 <b>${effSpeed.toFixed(1)}×</b></span><span>에너지수지오차 <b>${(100*bal/Math.max(sim.Eabs,1)).toFixed(2)} %</b></span><span>${(fc/fa).toFixed(0)} FPS · ${ms.toFixed(1)} ms · 계산 ${cpu.toFixed(1)} ms</span>`;
+  PR=ms>26?Math.max(1,PR-.25):ms<13?Math.min(devicePixelRatio,2,PR+.25):PR;resize();fa=fc=0}
+ $('msg').textContent=sim.melt?'융점 초과 — 가열 차단(상변화 미계산)':(p.a>p.Rc-4?'':'');
+ if(now-lastChart>300){drawChart();lastChart=now}}
+syncUI();build();resize();requestAnimationFrame(frame);
+</script></body></html>
